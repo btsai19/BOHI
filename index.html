@@ -18,9 +18,9 @@
   <header class="top" id="top">
     <button class="logo" data-act="home" aria-label="BOHI 啵嗨"><b>BOHI</b><span>啵嗨</span></button>
     <nav>
-      <button data-act="jump" data-v="taste" data-t="nTaste"></button>
+      <button data-act="jump" data-v="map" data-t="nTaste"></button>
       <button data-act="jump" data-v="plans" data-t="nPlans"></button>
-      <button data-act="jump" data-v="faq" data-t="nFaq" class="wide"></button>
+      <button data-act="faq" data-t="nFaq" class="wide"></button>
       <button data-act="lang" id="lang"></button>
       <button class="crate-btn" data-act="box"><span data-t="myBox"></span><b id="count">0</b></button>
     </nav>
@@ -38,27 +38,21 @@
         </div>
         <div class="buy" id="buy">
           <p id="text"></p>
-          <button class="link" data-act="jump" data-v="taste" data-t="info"></button>
+          <button class="link" data-act="label" data-t="info"></button>
           <div class="order" id="order"></div>
           <p class="small" data-t="launchLine"></p>
         </div>
+        <div class="pour" id="pour"></div>
         <nav class="shelf" id="shelf"></nav>
       </div>
-      <i class="stop" style="--i:0"></i><i class="stop" style="--i:1"></i><i class="stop" style="--i:2"></i><i class="stop" style="--i:3"></i><i class="stop" style="--i:4"></i>
+      <i class="stop" style="--i:0"></i><i class="stop" style="--i:1"></i><i class="stop" style="--i:2"></i><i class="stop" style="--i:3"></i><i class="stop" style="--i:4"></i><i class="pour-snap" id="pour-snap"></i>
     </section>
 
     <div class="more" id="more">
-      <div class="by-flavour">
-        <nav class="pickbar" id="pickbar"></nav>
-        <section id="taste" class="taste"></section>
-        <section id="label" class="label"></section>
-        <section id="source" class="source"></section>
-      </div>
-      <section id="compare" class="compare"></section>
+      <section id="map" class="map"><div class="pin" id="map-pin"></div></section>
+      <section id="shot" class="shot"><div class="pin" id="shot-pin"></div></section>
       <section id="plans" class="plans"></section>
       <section id="launch" class="launch"></section>
-      <section id="story" class="story"></section>
-      <section id="faq" class="faq"></section>
       <footer id="foot" class="foot"></footer>
     </div>
   </main>

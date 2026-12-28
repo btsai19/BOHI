@@ -72,6 +72,7 @@ function mix() {
   });
   return setSlots(next);
 }
+function mix0() { if (!isFull()) setSlots(previewSlots(state.slots.length)); }
 function resizeCrate(s) {
   const cans = state.slots.filter(x => x !== null);
   if (cans.length > s) return false;
@@ -95,25 +96,73 @@ function chosenDay() {
 /* ================= 首頁：捲動位置就是口味 =================
    pos 0–4 對應五種口味。每一格畫面都直接由捲動位置算出來，沒有鎖定時間。 */
 const track = $('#flavours'), names = $('#names'), buy = $('#buy');
-let trackTop = 0, step = 400, pos = -1, raf = 0;
+let trackTop = 0, step = 400, pourLen = 1, pos = -1, raf = 0, shift = 0, lastF = 0, popped = false;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), ease = (a, b, v) => { v = clamp((v - a) / (b - a)); return v * v * (3 - 2 * v); };
 function measure() {
-  trackTop = track.offsetTop; step = Math.max(1, (track.offsetHeight - $('#hero').offsetHeight) / LAST);
-  stage3d?.resize(); onScroll();
+  trackTop = track.offsetTop; step = Math.max(1, $$('.stop')[1].offsetTop); pourLen = Math.max(1, track.offsetHeight - $('#hero').offsetHeight - step * LAST);
+  stage3d?.resize(); placeMarks(); pos = -1; onScroll();
 }
-const rawPos = () => (scrollY - trackTop) / step;
+const rawPos = () => (scrollY - trackTop) / step, pourPos = () => clamp((scrollY - trackTop - step * LAST) / pourLen);
 function onScroll() { if (!raf) raf = requestAnimationFrame(frame); }
-function frame() {
+function frame(now = performance.now()) {
   raf = 0;
-  const raw = rawPos(), p = Math.max(0, Math.min(LAST, raw)), inHero = raw <= LAST + .5;
-  $('#top').classList.toggle('solid-bg', scrollY > trackTop + step * LAST + innerHeight - 90);
-  stage3d?.active(scrollY < trackTop + step * LAST + innerHeight && !document.hidden);
-  if (!inHero) return;
-  if (p !== pos) {
-    pos = p; stage3d?.set(p);
-    [...names.children].forEach((el, i) => { const d = i - p, on = Math.abs(d) < .95; el.style.visibility = on ? 'visible' : 'hidden'; if (on) { el.style.transform = `translate3d(0,${(d * 46).toFixed(2)}vh,0)`; el.style.opacity = Math.max(0, 1 - Math.abs(d) * 1.7).toFixed(3); } });
-    buy.style.opacity = Math.max(0, 1 - Math.abs(p - Math.round(p)) * 2.1).toFixed(3);
+  const dt = Math.min(.05, (now - lastF) / 1000); lastF = now;
+  const end = trackTop + step * LAST + pourLen, showing = scrollY < end + innerHeight;
+  $('#top').classList.toggle('solid-bg', scrollY > end + innerHeight - 90);
+  const at = pourPos(); if (at > .3) root.classList.add('free'); else if (at < .25) root.classList.remove('free');
+  stage3d?.active(showing && !document.hidden);
+  if (!showing) return scenes();
+  let q = pourPos(); if (calm.matches) q = q > .3 ? 1 : 0;
+  const raw = clamp(rawPos(), 0, LAST), want = q > 0 ? cur - LAST : 0; // 倒飲料時換口味，罐子從旁邊滑進來
+  shift = calm.matches || Math.abs(want - shift) < .003 ? want : shift + (want - shift) * (1 - Math.exp(-9 * dt)); if (shift !== want) onScroll();
+  const p = clamp(raw + shift, 0, LAST), key = p + q * 100;
+  if (key !== pos) {
+    pos = key; stage3d?.set(p, q); const gone = 1 - ease(.01, .08, q);
+    [...names.children].forEach((el, i) => { const d = i - p, o = Math.max(0, 1 - Math.abs(d) * 1.7) * gone; el.style.visibility = o > .01 ? 'visible' : 'hidden'; if (o > .01) { el.style.transform = `translate3d(0,${(d * 46 - (1 - gone) * 12).toFixed(2)}vh,0)`; el.style.opacity = o.toFixed(3); } });
+    const o = Math.max(0, 1 - Math.abs(p - Math.round(p)) * 2.1) * gone; buy.style.opacity = o.toFixed(3); buy.style.visibility = o > .01 ? 'visible' : 'hidden';
+    $('#hero').classList.toggle('pouring', q > .05); paintPour(q);
+    if (q > .09 && !popped) { popped = true; boom(); } else if (q < .03) popped = false;
   }
-  const i = Math.round(p); if (i !== cur) pickFlavour(i);
+  if (q <= 0) { const i = Math.round(raw); if (i !== cur && Math.abs(shift) < .5) pickFlavour(i); }
+  scenes();
+}
+
+/* ---------- 倒飲料時的文字：跟著杯子的高度出現 ---------- */
+const WIN = [[.38, .51], [.53, .65], [.67, .8], [.86, 9]];
+function renderPour() {
+  const f = FLAVOURS[cur], t = T(), n = nutrition(f);
+  $('#pour').innerHTML = `<div class="sips">${f.notes[state.lang].map(x => `<p>${x}</p>`).join('')}<div><b class="big">${n.kcal[0]}<small>${t.kcalU}</small></b><span>${t.canM}${f.caffeine ? `<br>${t.caffM(f.caffeine)}` : ''}</span><button class="ghost" data-act="label">${t.fullLabel}</button></div></div>
+    <b class="m-juice">${t.juiceM(f.juice)}</b><p class="m-sugar"><b>${t.sugarM(f.sugar)}</b><span>${t.cubesM(Math.round(f.sugar / 4 * 10) / 10)}</span></p>`;
+  placeMarks(); paintPour(pourPos());
+}
+function placeMarks() {
+  const g = stage3d?.glass(), el = $('#pour'); if (!g || !el) return;
+  const y = g.y(g.floor + (g.full - g.floor) * FLAVOURS[cur].juice / 100) + g.r * .1;
+  for (const [k, v] of [['x', g.x], ['r', g.r], ['juice', y], ['sugar', g.sugar], ['cube', g.y(1.12)]]) el.style.setProperty('--' + k, v.toFixed(1) + 'px');
+}
+function paintPour(q) {
+  const show = (el, o, y) => { if (!el) return; el.style.opacity = o.toFixed(3); el.style.visibility = o > .01 ? 'visible' : 'hidden'; el.style.transform = `translate3d(0,${y.toFixed(1)}px,0)`; };
+  $$('.sips>*').forEach((el, i) => { const [a, b] = WIN[i], o = ease(a, a + .035, q) * (1 - ease(b - .02, b + .015, q)); show(el, o, (1 - ease(a, a + .05, q)) * 46 - ease(b - .02, b + .03, q) * 46); });
+  show($('.m-juice'), ease(.86, .91, q), 0); show($('.m-sugar'), ease(.91, .96, q), (1 - ease(.91, .97, q)) * 20);
+}
+
+/* ---------- 下面幾區：動畫由捲動位置決定 ---------- */
+let mapT = -1, shotT = -1;
+const prog = (el, lead) => { const r = el.getBoundingClientRect(); return r.bottom < 0 || r.top > innerHeight ? null : calm.matches ? 1 : clamp((innerHeight * lead - r.top) / (innerHeight * lead + r.height - innerHeight)); };
+function scenes() {
+  const m = prog($('#map'), .75), s = prog($('#shot'), .8), f = prog($('#foot'), 1);
+  if (m !== null && m !== mapT) { mapT = m; paintMap(); }
+  if (s !== null && s !== shotT) { shotT = s; paintShot(); }
+  if (f !== null) $('.mark')?.style.setProperty('--fill', (calm.matches ? 1 : clamp((innerHeight - $('.mark').getBoundingClientRect().top) / (innerHeight * .62))).toFixed(3));
+}
+const SPOT = FLAVOURS.map(f => [(f.sugar - 9) / 6, (5 - f.taste[1]) / 4]); // 左右是糖量，上下是酸度
+function paintMap() {
+  const spread = ease(.08, .62, mapT), box = $('#field'); if (!box) return; const w = box.clientWidth, h = box.clientHeight;
+  $$('.dot').forEach((el, i) => { const k = ease(i * .06, .66 + i * .085, spread), [x, y] = SPOT[i], sx = .5 + (i - 2) * .075; el.style.transform = `translate3d(${((sx + (x - sx) * k) * w).toFixed(1)}px,${((.5 + (y - .5) * k - Math.sin(k * Math.PI) * .12) * h).toFixed(1)}px,0) rotate(${((i - 2) * 9 * (1 - k) + Math.sin(k * Math.PI) * 24 * (i % 2 ? 1 : -1)).toFixed(1)}deg)`; });
+  $('#map').style.setProperty('--k', spread.toFixed(3)); $('#map-pin').classList.toggle('done', spread > .9);
+}
+function paintShot() {
+  const k = ease(0, .72, shotT), el = $('#shot-pin'); el.style.setProperty('--k', k.toFixed(4)); el.style.setProperty('--z', (1.22 - .22 * ease(0, 1, shotT)).toFixed(4));
 }
 
 // 停下來的時候滑到最近的口味。滾輪和觸控板用這個，手機交給瀏覽器的 scroll-snap。
@@ -123,8 +172,8 @@ function scrollToY(y, ms = 340) {
   stopAnim(); clearTimeout(idle);
   if (calm.matches) return scrollTo(0, y);
   if (touch.matches) return scrollTo({ top: y, behavior: 'smooth' });
-  const from = scrollY, t0 = performance.now(), ease = t => 1 - (1 - t) ** 3;
-  const go = now => { const t = Math.min(1, (now - t0) / ms); scrollTo(0, from + (y - from) * ease(t)); anim = t < 1 ? requestAnimationFrame(go) : 0; };
+  const from = scrollY, t0 = performance.now(), out = t => 1 - (1 - t) ** 3;
+  const go = now => { const t = Math.min(1, (now - t0) / ms); scrollTo(0, from + (y - from) * out(t)); anim = t < 1 ? requestAnimationFrame(go) : 0; };
   anim = requestAnimationFrame(go);
 }
 function settle() {
@@ -137,8 +186,8 @@ addEventListener('scroll', () => {
 }, { passive: true });
 addEventListener('wheel', stopAnim, { passive: true }); addEventListener('touchstart', stopAnim, { passive: true }); addEventListener('pointerdown', stopAnim, { passive: true });
 addEventListener('resize', () => { const keep = rawPos() < LAST + .5 ? Math.round(Math.max(0, Math.min(LAST, rawPos()))) : -1; measure(); if (keep >= 0 && !touch.matches) scrollTo(0, trackTop + keep * step); });
-document.addEventListener('visibilitychange', () => stage3d?.active(!document.hidden && scrollY < trackTop + step * LAST + innerHeight));
-const goTo = i => { i = Math.max(0, Math.min(LAST, i)); scrollToY(trackTop + i * step, 320 + 90 * Math.abs(i - rawPos())); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) stage3d?.active(false); else onScroll(); });
+const goTo = i => { i = Math.max(0, Math.min(LAST, i)); if (pourPos() > 0) { if (i !== cur) pickFlavour(i, true); return onScroll(); } scrollToY(trackTop + i * step, 320 + 90 * Math.abs(i - rawPos())); };
 
 /* ================= 畫面 ================= */
 function say(text) { const el = $(drawer.open ? '#d-live' : '#live'); el.textContent = ''; requestAnimationFrame(() => el.textContent = text); }
@@ -161,49 +210,70 @@ function paintFlavour(now = false) {
   $('meta[name=theme-color]').content = f.bg;
   $('#text').textContent = f.text[state.lang]; $('#still').src = `img/can-${cur}.webp`;
   $('#can').setAttribute('aria-label', t.open(nameOf(f)));
-  $$('.pick,.chip').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === cur));
+  $$('.pick,.chip,.dot').forEach(b => b.setAttribute('aria-pressed', +b.dataset.v === cur));
   renderOrder(); clearTimeout(lowerTimer); // 下方的資訊等滑動停了再畫，才不會卡
   if (now) renderByFlavour(); else lowerTimer = setTimeout(renderByFlavour, 180);
 }
-function pickFlavour(i, now = false) { cur = i; qty = 1; paintFlavour(now); say(`${nameOf(FLAVOURS[i])}, ${money(FLAVOURS[i].price)}`); }
+function pickFlavour(i, now = false) { cur = i; qty = 1; paintFlavour(now); onScroll(); say(`${nameOf(FLAVOURS[i])}, ${money(FLAVOURS[i].price)}`); }
 
-const dots = (n, label) => `<span class="dots" role="img" aria-label="${label}">${[1, 2, 3, 4, 5].map(k => `<i class="${k <= n ? 'on' : ''}"></i>`).join('')}</span>`;
 function renderByFlavour() {
-  const f = FLAVOURS[cur], t = T(), L = state.lang, n = nutrition(f);
-  $('#taste').innerHTML = `<div class="taste-art">${pic(f.scene[0][0], 'f1')}${canPic(f)}${pic(f.scene[f.scene.findIndex(s => s[3] > 1)][0], 'f2')}</div>
-    <div><h2>${t.tasteH}</h2><ol class="phases">${f.notes[L].map((x, i) => `<li><b>${t.phases[i]}</b>${x}</li>`).join('')}</ol>
-    <dl class="meters">${t.meters.map((m, i) => `<div><dt>${m}</dt><dd>${dots(f.taste[i], t.outOf(f.taste[i]))}</dd></div>`).join('')}</dl></div>
-    <div class="serve"><div><h3>${t.tempH}</h3><p class="temp">${f.temp}</p></div><div><h3>${t.pairH}</h3><p>${f.pair[L]}</p></div>
-    <div class="recipe"><h3>${t.recipeH}${zh() ? '：' : ': '}${f.recipe[L][0]}</h3><ol>${f.recipe[L].slice(1).map(x => `<li>${x}</li>`).join('')}</ol></div></div>`;
-  $('#label').innerHTML = `<div class="label-can">${pic('back-' + cur, 'can-pic')}</div><div><h2>${t.labelH}</h2><p>${t.labelP}</p>
-    <table class="nut"><caption>${t.nutH}</caption><thead><tr><td colspan="3">${t.serving}<br>${t.servings}</td></tr><tr><td></td><th scope="col">${t.per}</th><th scope="col">${t.per100}</th></tr></thead>
-    <tbody>${Object.entries(t.nut).map(([k, [name, u]]) => `<tr class="${['sat', 'trans', 'sugar'].includes(k) ? 'sub' : ''}"><th scope="row">${name}</th>${n[k].map(v => `<td>${v} ${u}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    <dl class="spec">${t.spec(f).map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
-  $('#source').innerHTML = `<h2>${t.sourceH}</h2><div class="farms n${f.from.length}">${f.from.map(x => `<figure><img src="img/${x.img}.webp" alt="${x[L][0]}" loading="lazy" decoding="async"><figcaption><b>${x[L][0]}</b><span>${x[L][1]}</span><p>${x[L][2]}</p></figcaption></figure>`).join('')}</div>
-    <ol class="steps">${t.steps.map(([a, b]) => `<li><b>${a}</b><p>${b}</p></li>`).join('')}</ol>`;
-  renderPlans();
+  const f = FLAVOURS[cur], t = T(), L = state.lang, en = L === 'en' ? 2 : 0;
+  renderPour();
+  const say = $('#map-say'); if (!say) return;
+  say.innerHTML = `<b>${nameOf(f)}</b><span>${t.whoLine(t.who[cur])} ${t.pairLine(f.pair[L])}</span><button class="solid" data-act="add">${t.add(money(f.price))}</button>`;
+  $('#burst').innerHTML = [0, 1, 2].map(k => pic(f.scene[[0, 1, f.scene.findIndex(s => s[3] > 1)][k]][0])).join('');
+  const dot = $$('.dot')[cur]; dot.append($('#burst'));
+  if (!calm.matches) { say.animate([{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' });
+    [...$('#burst').children].forEach((im, k) => im.animate([{ scale: 0, rotate: '-90deg', translate: '0 0' }, { scale: 1, rotate: '0deg' }], { duration: 420, delay: k * 50, easing: 'cubic-bezier(.2,1.4,.4,1)', fill: 'backwards' })); }
+  const frames = $('#frames'), old = frames.lastElementChild;
+  if (old?.dataset.v !== String(cur)) {
+    const d = document.createElement('picture'); d.dataset.v = cur; d.innerHTML = `<source media="(max-aspect-ratio:1/1)" srcset="img/shot-${cur}-m.webp"><img src="img/shot-${cur}.webp" alt="${nameOf(f)}" draggable="false">`; frames.append(d);
+    const im = $('img', d), wipe = () => { if (!old || calm.matches) { old?.remove(); return; } d.animate([{ clipPath: 'circle(0% at 50% 60%)' }, { clipPath: 'circle(100% at 50% 60%)' }], { duration: 620, easing: 'cubic-bezier(.5,0,.2,1)' }).onfinish = () => { while (frames.children.length > 1 && frames.firstElementChild !== d) frames.firstElementChild.remove(); }; };
+    im.decode().then(wipe, wipe);
+  }
+  $('#farms').innerHTML = f.farms.map(x => `<p><b>${x[en]}</b><span>${x[en + 1]}</span></p>`).join('');
 }
-function renderPlans() {
-  const t = T(), f = FLAVOURS[cur];
-  $('#plans').innerHTML = `<div class="plans-head"><h2>${t.plansH}</h2><p>${t.plansP(nameOf(f))}</p><div class="seg" role="group" aria-label="${t.how}">${Object.entries(t.plans).map(([k, v]) => `<button data-act="plan" data-v="${k}" aria-pressed="${k === state.plan}">${v}</button>`).join('')}</div><p class="small">${t.repeatNote}</p></div>
-    <div class="offers">${SIZES.map(s => { const full = f.price * s, now = Math.round(full * rate(s)); return `<div class="offer"><div class="stack" aria-hidden="true">${Array.from({ length: s / 6 }, () => `<span>${canPic(f).repeat(6)}</span>`).join('')}</div>
-      <h3>${t.cans(s)}</h3><p class="price">${money(now)}${now < full ? ` <s>${money(full)}</s>` : ''}</p><p>${t.perCan((now / s).toFixed(1).replace('.0', ''))}</p><p class="tags"><span>${now < full ? t.save(money(full - now)) : t.offTag[6]}</span><span>${s >= FREE_FROM ? t.shipTag[1] : state.ordered ? `${t.ship} ${money(SHIPPING)}` : t.shipTag[0]}</span></p><button class="solid" data-act="pack" data-v="${s}">${t.pack(s)}</button></div>`; }).join('')}</div>`;
+/* 箱子預覽：先放已經選的，剩下的用五種口味補滿 */
+let packSize = state.slots.length, rolled = 0;
+function previewSlots(s) {
+  const next = state.slots.filter(v => v !== null).slice(0, s), n = FLAVOURS.map((_, i) => next.filter(v => v === i).length);
+  while (next.length < s) { const k = n.indexOf(Math.min(...n)); next.push(k); n[k]++; } return next;
 }
+function renderPlans(drop = false) {
+  const t = T(), s = packSize, slots = previewSlots(s), full = slots.reduce((x, v) => x + FLAVOURS[v].price, 0), now = Math.round(full * rate(s));
+  $('#plans').innerHTML = `<div class="deal"><h2>${t.plansH}</h2>
+    <div class="seg" role="group" aria-label="${t.size}">${SIZES.map(x => `<button data-act="psize" data-v="${x}" aria-pressed="${x === s}">${t.cans(x)}</button>`).join('')}</div>
+    <p class="price"><span id="roll">${money(now)}</span>${now < full ? `<s>${money(full)}</s>` : ''}</p>
+    <p class="tags">${t.perCan((now / s).toFixed(1).replace('.0', ''))}<span>${s >= FREE_FROM ? t.shipTag[1] : state.ordered ? `${t.ship} ${money(SHIPPING)}` : t.shipTag[0]}</span></p>
+    <div class="seg thin" role="group" aria-label="${t.how}">${Object.entries(t.plans).map(([k, v]) => `<button data-act="plan" data-v="${k}" aria-pressed="${k === state.plan}">${v}</button>`).join('')}</div>
+    <button class="solid" data-act="pack" data-v="${s}">${t.packIt}</button></div>
+    <div class="table" aria-hidden="true"><div class="crate c${s}">${slots.map(v => `<span class="slot">${lidPic(FLAVOURS[v])}</span>`).join('')}</div></div>`;
+  if (drop) dropCans(); rollPrice(now);
+}
+function dropCans() { // 罐子一個一個掉進箱子
+  if (calm.matches) return; const box = $('#plans .crate');
+  $$('.slot', box).forEach((el, i, all) => { const d = i * Math.min(70, 640 / all.length); $('img', el).animate([{ transform: `translate(${(i % 3 - 1) * 60}px,-46vh) scale(1.9) rotate(${i % 2 ? 200 : -200}deg)`, opacity: 0 }, { opacity: 1, offset: .25 }, { transform: 'scale(.94)', offset: .72 }, { transform: 'scale(1.05)', offset: .86 }, { transform: 'none' }], { duration: 560, delay: d, easing: 'cubic-bezier(.45,0,.8,.6)', fill: 'backwards' }); });
+  box.animate([{ transform: 'none' }, { transform: 'translateY(5px) rotate(.4deg)' }, { transform: 'none' }], { duration: 160, delay: 380, iterations: 5 });
+}
+function rollPrice(to) {
+  const from = rolled, el = $('#roll'), t0 = performance.now(); rolled = to; if (!from || from === to || calm.matches) return;
+  const go = now => { const k = Math.min(1, (now - t0) / 420); if (!el.isConnected) return; el.textContent = money(Math.round(from + (to - from) * (1 - (1 - k) ** 3))); if (k < 1) requestAnimationFrame(go); }; go(t0);
+}
+const seen = new IntersectionObserver(list => list.forEach(e => { if (e.isIntersecting) { seen.disconnect(); renderPlans(true); } }), { threshold: .35 });
 function renderStatic() {
-  const t = T(), L = state.lang, row = (k, fn) => `<tr><th scope="row">${t.rows[k]}</th>${FLAVOURS.map((f, i) => `<td>${fn(f, i)}</td>`).join('')}</tr>`;
+  const t = T();
   names.innerHTML = FLAVOURS.map(f => `<h2 class="name">${zh() ? f.zh : f.en.map(w => `<span>${w}</span>`).join(' ')}</h2>`).join('');
-  $('#shelf').setAttribute('aria-label', t.shelf); $('#pickbar').setAttribute('aria-label', t.shelf);
+  $('#shelf').setAttribute('aria-label', t.shelf);
   $('#shelf').innerHTML = FLAVOURS.map((f, i) => `<button class="pick" data-act="go" data-v="${i}" aria-label="${nameOf(f)}, ${money(f.price)}">${canPic(f)}<span class="tag"><span>${nameOf(f)}</span><b>${f.price}</b></span></button>`).join('');
-  $('#pickbar').innerHTML = FLAVOURS.map((f, i) => `<button class="chip" data-act="pick" data-v="${i}" aria-label="${nameOf(f)}">${canPic(f)}<span>${nameOf(f)}</span></button>`).join('');
-  $('#compare').innerHTML = `<h2>${t.compareH}</h2><div class="scroll" tabindex="0" role="region" aria-label="${t.compareH}"><table><thead><tr><td></td>${FLAVOURS.map(f => `<th scope="col">${canPic(f)}${nameOf(f)}</th>`).join('')}</tr></thead><tbody>
-    ${row('price', f => money(f.price))}${row('kcal', f => `${nutrition(f).kcal[0]} ${t.kcalU}`)}${row('sugar', f => f.sugar + ' g')}${row('juice', f => f.juice + '%')}${row('caffeine', f => f.caffeine + ' mg')}${row('sweet', f => dots(f.taste[0], t.outOf(f.taste[0])))}${row('fizz', f => dots(f.taste[2], t.outOf(f.taste[2])))}${row('who', (f, i) => t.who[i])}</tbody></table></div>`;
-  $('#launch').innerHTML = `<h2>${presale() ? t.launchH : t.live}</h2><div class="clock" id="clock" role="timer">${t.units.map(u => `<div><b>0</b>${u}</div>`).join('')}</div><p>${t.launchP}</p>
-    <form id="mail" novalidate><label for="email">${t.email}</label><input id="email" type="email" autocomplete="email" placeholder="name@mail.com" aria-describedby="mail-msg"><button class="solid">${t.notify}</button></form><p id="mail-msg" role="status"></p>`;
-  renderMail(); tick();
-  $('#story').innerHTML = `<div class="tale"><h2>${t.storyH}</h2>${t.storyP.map(p => `<p>${p}</p>`).join('')}</div><div class="alu">${pic('lid-3')}<div><h3>${t.canH}</h3><p>${t.canP}</p></div></div>
-    <div class="notes"><h3>${t.reviewH}</h3><p class="small">${t.reviewTag}</p><div>${t.reviews.map(([a, b]) => `<blockquote><p>${b}</p><footer>${a}</footer></blockquote>`).join('')}</div></div>`;
-  $('#faq').innerHTML = `<h2>${t.faqH}</h2><div>${t.faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</div>`;
-  $('#foot').innerHTML = `<b class="mark">BOHI</b><p>${t.fiction}</p><details><summary>${t.credits}</summary><p>${t.creditsP}</p><ul>${CREDITS.map(c => `<li>${c.join(', ')}</li>`).join('')}</ul></details><button class="link" data-act="home">${t.top}</button>`;
+  $('#map-pin').innerHTML = `<h2>${t.mapH}</h2><div class="field-wrap"><b class="ax n">${t.axis[0]}</b><b class="ax s">${t.axis[1]}</b><b class="ax w">${t.axis[2]}</b><b class="ax e">${t.axis[3]}</b><i class="line v"></i><i class="line h"></i>
+    <div id="field">${FLAVOURS.map((f, i) => `<button class="dot" data-act="pick" data-v="${i}" aria-label="${nameOf(f)}">${canPic(f)}</button>`).join('')}</div></div><div id="map-say" aria-live="polite"></div><div id="burst" hidden></div>`;
+  $('#burst').hidden = false;
+  $('#shot-pin').innerHTML = `<div id="frames"></div><div id="farms"></div><nav class="chips" aria-label="${t.shelf}">${FLAVOURS.map((f, i) => `<button class="chip" data-act="pick" data-v="${i}" aria-label="${nameOf(f)}">${canPic(f)}</button>`).join('')}</nav>`;
+  $('#launch').innerHTML = `<h2>${presale() ? t.launchH : t.live}</h2><div class="clock" id="clock" role="timer">${t.units.map(u => `<div><b></b>${u}</div>`).join('')}</div><p>${t.launchP}</p>
+    <form id="mail" novalidate><label for="email" class="sr-in">${t.email}</label><input id="email" type="email" autocomplete="email" placeholder="name@mail.com" aria-describedby="mail-msg"><button class="solid">${t.notify}</button></form><p id="mail-msg" role="status"></p>`;
+  renderMail(); tick(); renderPlans();
+  $('#foot').innerHTML = `<b class="mark" aria-hidden="true">BOHI</b><p>${t.fiction}</p><nav>${[['label', t.labelH], ['faq', t.faqH], ['credits', t.credits], ['home', t.top]].map(([k, v]) => `<button class="link" data-act="${k}">${v}</button>`).join('')}</nav>`;
+  mapT = shotT = -1;
 }
 function renderMail(msg) {
   const el = $('#mail-msg'); if (!el) return;
@@ -212,7 +282,11 @@ function renderMail(msg) {
 }
 function tick() {
   const s = Math.max(0, Math.floor((new Date(LAUNCH) - Date.now()) / 1000)), v = [Math.floor(s / 86400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60];
-  $$('#clock b').forEach((b, i) => { const x = String(v[i]).padStart(i ? 2 : 1, '0'); if (b.textContent !== x) b.textContent = x; });
+  $$('#clock b').forEach((b, i) => {
+    const x = String(v[i]).padStart(i ? 2 : 1, '0'); if (b.dataset.x === x) return; const old = b.dataset.x || ''; b.dataset.x = x;
+    b.innerHTML = [...x].map(c => `<i>${c}</i>`).join('');
+    if (old && !calm.matches) [...b.children].forEach((el, k) => { if (old[k] !== x[k]) el.animate([{ transform: 'translateY(38%) scale(.8)', opacity: 0 }, { transform: 'translateY(-6%)', opacity: 1, offset: .7 }, { transform: 'none' }], { duration: 300, easing: 'ease-out' }); });
+  });
 }
 setInterval(tick, 1000);
 document.addEventListener('submit', e => {
@@ -238,8 +312,8 @@ function popSound() {
     n.connect(hp).connect(ng).connect(audio.destination); n.start(t + .05);
   } catch { /* 沒有聲音也沒關係 */ }
 }
-function pop() {
-  popSound(); stage3d?.pop();
+function pop() { popSound(); stage3d?.pop(); boom(); }
+function boom() {
   if (!calm.matches) $('#bo').animate([{ opacity: 0, transform: 'scale(.2) rotate(-25deg)' }, { opacity: 1, transform: 'scale(1.12)', offset: .2 }, { opacity: 1, transform: 'none', offset: .75 }, { opacity: 0, transform: 'translateY(-20%)' }], { duration: 950, easing: 'ease-out' });
 }
 // 左右拖曳轉罐子
@@ -319,6 +393,11 @@ const VIEWS = {
       <div class="bar" style="margin-top:20px"><h3 style="margin:0">${t.delivery}</h3><button class="link" data-act="edit" data-v="delivery">${t.edit}</button></div><p>${chosenDay().date} ${chosenDay().week}${zh() ? '，' : ', '}${t[state.time]} ${t[state.time + 'T']}</p><p>${t.plans[state.plan]}</p>
       <div class="bar" style="margin-top:20px"><h3 style="margin:0">${t.card}</h3><button class="link" data-act="edit" data-v="card">${t.edit}</button></div><p><b>${t.covers[state.cover].replace('\n', zh() ? '' : ' ')}</b></p><p class="say" style="white-space:pre-wrap;overflow-wrap:anywhere"></p><p class="note">${t.demo}</p>`,
     foot: isFull() ? sum(t.total, subtotal() + shipping()) + btn('done', t.finish) : btn('box', t.toBox) }),
+  label: t => { const f = FLAVOURS[cur], n = nutrition(f); return { title: nameOf(f), body: `<table class="nut"><caption>${t.nutH}</caption><thead><tr><td colspan="3">${t.serving}<br>${t.servings}</td></tr><tr><td></td><th scope="col">${t.per}</th><th scope="col">${t.per100}</th></tr></thead>
+    <tbody>${Object.entries(t.nut).map(([k, [name, u]]) => `<tr class="${['sat', 'trans', 'sugar'].includes(k) ? 'sub' : ''}"><th scope="row">${name}</th>${n[k].map(v => `<td>${v} ${u}</td>`).join('')}</tr>`).join('')}</tbody></table>
+    <dl class="spec">${t.spec(f).map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`, foot: btn('close', t.close) }; },
+  faq: t => ({ title: t.faqH, body: t.faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join(''), foot: btn('close', t.close) }),
+  credits: t => ({ title: t.credits, body: `<p>${t.creditsP}</p><ul class="credits">${CREDITS.map(c => `<li>${c.join(', ')}</li>`).join('')}</ul>`, foot: btn('close', t.close) }),
   done: t => ({ title: t.doneTitle, body: `<p>${t.doneText}</p>${crate(false)}${bills()}`, foot: `<button class="ghost" data-act="again">${t.again}</button>${btn('close', t.done)}` })
 };
 function fillNote() {
@@ -363,26 +442,26 @@ function applyLang() {
   root.lang = zh() ? 'zh-Hant' : 'en'; document.title = t.title;
   $$('[data-t]').forEach(el => el.textContent = t[el.dataset.t]);
   $('#lang').textContent = t.langBtn; $('#lang').setAttribute('aria-label', t.langLabel);
-  renderStatic(); syncCount(); paintFlavour(true); pos = -1; measure();
+  renderStatic(); syncCount(); paintFlavour(true); measure();
 }
 function setLang(lang) { // 兩種語言的頁面長度不同，換完要停在同一區
-  const at = $$('#more section').findLast(s => s.getBoundingClientRect().top < innerHeight * .5), y = at?.getBoundingClientRect().top;
+  const at = $$('#more>section').findLast(s => s.getBoundingClientRect().top < innerHeight * .5), y = at?.getBoundingClientRect().top;
   state.lang = lang; persist(); applyLang();
   if (at) scrollTo(0, scrollY + at.getBoundingClientRect().top - y);
 }
 function jump(id) { // 直接跳過去，不會把中間的口味全部捲一遍
-  const el = $('#' + id), off = id === 'taste' ? $('#pickbar').offsetHeight + $('#top').offsetHeight - 8 : $('#top').offsetHeight - 8, keep = cur;
-  stopAnim(); clearTimeout(idle); scrollTo({ top: el.getBoundingClientRect().top + scrollY - off, behavior: 'instant' });
+  const el = $('#' + id), keep = cur, long = id === 'map' && !calm.matches ? innerHeight * .75 : -8 + $('#top').offsetHeight; // 口味地圖直接跳到罐子散開之後
+  stopAnim(); clearTimeout(idle); scrollTo({ top: el.getBoundingClientRect().top + scrollY + (id === 'map' ? long : -long), behavior: 'instant' });
   if (cur !== keep) pickFlavour(keep, true);
-  if (!calm.matches) [...el.children].forEach(c => c.animate([{ opacity: .2, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' }));
 }
 
 const ACTS = {
   home: () => { stopAnim(); scrollTo({ top: 0, behavior: 'instant' }); }, lang: () => setLang(zh() ? 'en' : 'zh'), go: v => goTo(+v), pop, add, jump,
   pick: v => pickFlavour(+v, true),
   less: () => { qty--; renderOrder(); }, more: () => { qty++; renderOrder(); },
+  label: () => openView('label'), faq: () => openView('faq'), credits: () => openView('credits'), psize: v => { packSize = +v; renderPlans(true); $(`#plans [data-act=psize][data-v="${v}"]`).focus({ preventScroll: true }); },
   box: () => openView('box'), delivery: () => openView('delivery'), card: () => openView('card'), review: () => openView('review'), done: () => openView('done'),
-  pack: v => { const s = +v; if (!resizeCrate(s)) { openView('box'); refuse(s); return; } openView('box'); },
+  pack: v => { const s = +v; if (!resizeCrate(s)) { openView('box'); refuse(s); return; } mix0(); openView('box'); },
   plan: v => { state.plan = v; persist(); renderPlans(); if (drawer.open) paint(); else $(`#plans [data-act=plan][data-v=${v}]`).focus({ preventScroll: true }); },
   forget: () => { state.email = ''; persist(); renderMail(T().forgot); $('#email').focus(); },
   edit: v => openView(v), back, close: closeDrawer,
@@ -413,13 +492,13 @@ drawer.addEventListener('input', e => {
 drawer.addEventListener('cancel', e => { e.preventDefault(); back(); });
 drawer.addEventListener('click', e => { if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) closeDrawer(); });
 document.addEventListener('keydown', e => {
-  if (drawer.open || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,textarea,.scroll') || rawPos() > LAST + .5) return;
+  if (drawer.open || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,textarea,.scroll') || pourPos() >= 1) return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); goTo(cur + (e.key === 'ArrowRight' ? 1 : -1)); }
 });
 
 /* ================= 開始 ================= */
 window.history.scrollRestoration = 'manual';
-applyLang();
+applyLang(); seen.observe($('#plans'));
 addEventListener('load', measure); document.fonts.ready.then(measure);
 
 (async () => { // 3D 在背景載入；失敗就維持靜態圖
@@ -429,7 +508,7 @@ addEventListener('load', measure); document.fonts.ready.then(measure);
     const zhText = FLAVOURS.map(f => f.zh).join('') + '啵嗨營養標示每份毫升熱量大卡蛋白質脂肪碳水化合物糖鈉克咖啡因果汁';
     const [mod] = await Promise.all([import('./can3d.js'), ...need.map(load), document.fonts.load('40px "Bagel Fat One"', 'BOHI'), document.fonts.load('900 40px "Chiron GoRound TC"', zhText), document.fonts.load('700 40px "Chiron GoRound TC"', zhText)]);
     const st = mod.createStage({ canvas: $('#gl'), flavours: FLAVOURS, images, anchor: $('#stage'), calm: () => calm.matches });
-    await st.warm(); stage3d = st; pos = -1; measure(); frame();
+    await st.warm(); stage3d = st; measure(); frame();
     requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('live')));
-  } catch (err) { stage3d = null; console.warn('3D 無法使用，改用靜態圖', err); }
+  } catch (err) { stage3d = null; root.classList.add('flat'); measure(); console.warn('3D 無法使用，改用靜態圖', err); }
 })();
