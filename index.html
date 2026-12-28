@@ -11,38 +11,57 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Chiron+GoRound+TC:wght@500;700;900&display=swap">
   <link rel="stylesheet" href="style.css">
+  <link rel="preload" as="image" href="img/can-0.webp">
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js"}}</script>
 </head>
 <body>
-  <div id="defs" aria-hidden="true"></div>
+  <header class="top" id="top">
+    <button class="logo" data-act="home" aria-label="BOHI 啵嗨"><b>BOHI</b><span>啵嗨</span></button>
+    <nav>
+      <button data-act="jump" data-v="taste" data-t="nTaste"></button>
+      <button data-act="jump" data-v="plans" data-t="nPlans"></button>
+      <button data-act="jump" data-v="faq" data-t="nFaq" class="wide"></button>
+      <button data-act="lang" id="lang"></button>
+      <button class="crate-btn" data-act="box"><span data-t="myBox"></span><b id="count">0</b></button>
+    </nav>
+  </header>
 
-  <div class="shop">
-    <header class="top">
-      <button class="logo" data-act="home" aria-label="BOHI 啵嗨"><b>BOHI</b><span>啵嗨</span></button>
-      <nav>
-        <button data-act="story" data-t="story"></button>
-        <button data-act="delivery" data-t="delivery"></button>
-        <button data-act="lang" id="lang"></button>
-        <button class="crate-btn" data-act="box"><span data-t="myBox"></span><b id="count">0</b></button>
-      </nav>
-    </header>
-
-    <main class="hero">
-      <h1 id="name"></h1>
-      <div class="stage" id="stage">
-        <div class="bits" id="bits-back" aria-hidden="true"></div>
-        <button class="can-btn" id="can" data-act="pop"></button>
-        <div class="bits" id="bits-front" aria-hidden="true"></div>
-        <div class="bo" id="bo" aria-hidden="true">啵！</div>
+  <main>
+    <section class="flavours" id="flavours">
+      <div class="hero" id="hero">
+        <canvas id="gl" aria-hidden="true"></canvas>
+        <div class="names" id="names"></div>
+        <div class="stage" id="stage">
+          <img class="still" id="still" src="img/can-0.webp" alt="">
+          <button class="can-btn" id="can" data-act="pop"></button>
+          <div class="bo" id="bo" aria-hidden="true">啵！</div>
+        </div>
+        <div class="buy" id="buy">
+          <p id="text"></p>
+          <button class="link" data-act="jump" data-v="taste" data-t="info"></button>
+          <div class="order" id="order"></div>
+          <p class="small" data-t="launchLine"></p>
+        </div>
+        <nav class="shelf" id="shelf"></nav>
       </div>
-      <section class="buy">
-        <p id="text"></p>
-        <button class="link" data-act="info" data-t="info"></button>
-        <div class="order" id="order"></div>
-      </section>
-    </main>
+      <i class="stop" style="--i:0"></i><i class="stop" style="--i:1"></i><i class="stop" style="--i:2"></i><i class="stop" style="--i:3"></i><i class="stop" style="--i:4"></i>
+    </section>
 
-    <nav class="shelf" id="shelf"></nav>
-  </div>
+    <div class="more" id="more">
+      <div class="by-flavour">
+        <nav class="pickbar" id="pickbar"></nav>
+        <section id="taste" class="taste"></section>
+        <section id="label" class="label"></section>
+        <section id="source" class="source"></section>
+      </div>
+      <section id="compare" class="compare"></section>
+      <section id="plans" class="plans"></section>
+      <section id="launch" class="launch"></section>
+      <section id="story" class="story"></section>
+      <section id="faq" class="faq"></section>
+      <footer id="foot" class="foot"></footer>
+    </div>
+  </main>
 
   <div class="toast" id="toast" hidden></div>
   <div class="sr" id="live" role="status" aria-live="polite"></div>
@@ -54,6 +73,6 @@
     <div class="sr" id="d-live" role="status" aria-live="polite"></div>
   </dialog>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
